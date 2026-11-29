@@ -19,7 +19,7 @@ It exists for two reasons:
 - `main`: a copy of upstream `main`. Fast-forward only; never commit to it.
 
 Keep the version that upstream sets (`package.json`, 3.6.0 at the time of writing; `spark` is rebased
-onto upstream `main` at `6a16374`). The broker reports it, and the plugin is built with it.
+onto upstream `main` at `04bbf9d`). The broker reports it, and the plugin is built with it.
 
 ## Patches
 
