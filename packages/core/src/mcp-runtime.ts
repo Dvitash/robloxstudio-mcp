@@ -374,6 +374,32 @@ export function serverInstructions(definitions: readonly ToolDefinition[]): stri
   return instructions.join(' ');
 }
 
+function buildToolRegistration(definition: ToolDefinition) {
+  const publicDefinition = publicToolDefinition(definition);
+  return {
+    description: publicDefinition.description,
+    inputSchema: fromJsonSchema<Record<string, unknown>>(publicDefinition.inputSchema),
+    ...(publicDefinition.outputSchema
+      ? { outputSchema: fromJsonSchema<Record<string, unknown>>(publicDefinition.outputSchema as Record<string, unknown>) }
+      : {}),
+    annotations: publicDefinition.annotations,
+  };
+}
+
+// The HTTP handlers build a fresh McpServer for every request. fromJsonSchema compiles its schema
+// into the SDK's process-wide Ajv instance, whose cache is keyed by schema object identity and never
+// evicts, so the compiled schemas are built once per tool definition and shared by every server.
+const toolRegistrations = new WeakMap<ToolDefinition, ReturnType<typeof buildToolRegistration>>();
+
+function toolRegistration(definition: ToolDefinition) {
+  let registration = toolRegistrations.get(definition);
+  if (!registration) {
+    registration = buildToolRegistration(definition);
+    toolRegistrations.set(definition, registration);
+  }
+  return registration;
+}
+
 export function createToolServer(options: McpRuntimeOptions): McpServer {
   const definitions = options.config.tools.filter(
     (definition) => !options.allowedTools || options.allowedTools.has(definition.name),
@@ -387,18 +413,9 @@ export function createToolServer(options: McpRuntimeOptions): McpServer {
   registerResourceHandlers(server);
 
   for (const definition of definitions) {
-    const publicDefinition = publicToolDefinition(definition);
-
     server.registerTool(
       definition.name,
-      {
-        description: publicDefinition.description,
-        inputSchema: fromJsonSchema<Record<string, unknown>>(publicDefinition.inputSchema),
-        ...(publicDefinition.outputSchema
-          ? { outputSchema: fromJsonSchema<Record<string, unknown>>(publicDefinition.outputSchema as Record<string, unknown>) }
-          : {}),
-        annotations: publicDefinition.annotations,
-      },
+      toolRegistration(definition),
       async (args, context) => {
         try {
           const raw = await options.invoke(
