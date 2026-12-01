@@ -1141,6 +1141,80 @@ describe('Smoke', () => {
     }
   });
 
+  test('a sweep that read the registry before ownership release leaves the released launch running', async () => {
+    const registryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'robloxstudio-mcp-registry-'));
+    // Holds one listing after it read the records, as a slow disk does while
+    // the owner releases the launch: the listing then says "authorized".
+    let holdNextListing = false;
+    const { promise: listingRead, resolve: markListingRead } = Promise.withResolvers<void>();
+    const { promise: listingReleased, resolve: releaseListing } = Promise.withResolvers<void>();
+    class SlowRegistry extends ManagedInstanceRegistry {
+      override async listOpenUnchecked() {
+        const records = await super.listOpenUnchecked();
+        if (holdNextListing) {
+          holdNextListing = false;
+          markListingRead();
+          await listingReleased;
+        }
+        return records;
+      }
+    }
+    const registry = new SlowRegistry(registryDir);
+    const live = new Set<number>();
+    const stopped: number[] = [];
+    const processAdapter = {
+      currentBootId: () => 'boot-1',
+      resolveStudioExe: () => 'RobloxStudioBeta.exe',
+      spawnStudio: () => {
+        live.add(7659);
+        return {
+          pid: 9009,
+          nativePid: 7659,
+          nativeStartedAt: '133700123460',
+          unref: () => {},
+          authorize: () => {},
+          release: () => {},
+          abort: () => {
+            live.delete(7659);
+          },
+        };
+      },
+      listStudioProcesses: () => [...live].map((Id) => ({
+        Id,
+        Name: 'RobloxStudioBeta',
+        Path: 'RobloxStudioBeta.exe',
+        MainWindowTitle: 'Release Race Test - Roblox Studio',
+        StartTimeUtcFileTime: '133700123460',
+      })),
+      stopProcess: (pid: number) => {
+        stopped.push(pid);
+        live.delete(pid);
+      },
+    };
+
+    try {
+      const manager = new StudioInstanceManager({ registry, processAdapter });
+      const launched = await manager.launch({
+        source: 'local_file',
+        localPlaceFile: '/tmp/release-race-test.rbxl',
+        requireProcessIdentity: true,
+      });
+      await manager.authorizeByLaunchId(launched.recordId!);
+      holdNextListing = true;
+      const listing = manager.list();
+      await listingRead;
+      await manager.completeByLaunchId(launched.recordId!);
+      releaseListing();
+      await listing;
+      expect(stopped).toEqual([]);
+      expect(live.has(7659)).toBe(true);
+      expect(launched.processAuthorizationState).toBe('released');
+      expect(launched.closedAt).toBeUndefined();
+    } finally {
+      fs.rmSync(registryDir, { recursive: true, force: true });
+    }
+  });
+
   test('manage_instance asynchronously associates and closes a no-wait local-file launch', async () => {
     const registryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'robloxstudio-mcp-registry-'));
     const liveProcessIds = new Set([1111]);

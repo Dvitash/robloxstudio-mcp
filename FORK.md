@@ -74,6 +74,14 @@ this server.
    without it and the result carries `audio_warning`; a Studio without `PULSE_SINK` records
    silently as before, and Windows/WSL sources are unchanged. Upstream candidate, but only Spark
    sets a per-Studio sink. Tests: `video-recorder`, `host-capture-linux`.
+5. `fix(core): don't stop a launch this broker just released` (`studio-instance-manager.ts`
+   `isOrphanedUnreleasedLaunch`). The orphan sweep stops an unreleased launch whose owner has no
+   launch control. `completeByLaunchId` drops the control before its "released" write reaches
+   disk, so a sweep that read the registry just before (any `manage_instance status`, `list` or
+   `get` runs one) SIGTERMed Carbon's Studio right as it attached; the serve wrapper then
+   reported `studio_dead` (2026-12-01, under load ~50). A record this broker owns and holds as
+   released in memory is no longer an orphan. Upstream candidate. Test: `smoke` ("a sweep that
+   read the registry before ownership release").
 
 ### Agent usage
 
