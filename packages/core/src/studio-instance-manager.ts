@@ -2750,7 +2750,13 @@ export class StudioInstanceManager {
       this.launchControls.has(registryRecord.recordId) ||
       registryRecord.bootId !== currentBootId ||
       ownerPid === undefined ||
-      (ownerPid !== process.pid && isProcessAlive(ownerPid))
+      (ownerPid !== process.pid && isProcessAlive(ownerPid)) ||
+      // This broker released the launch in memory. A registry read that raced
+      // completeByLaunchId (control already dropped, the "released" write not
+      // yet on disk) is stale; stopping on it killed Carbon's Studio right as
+      // it attached.
+      (ownerPid === process.pid &&
+        this.peekByLaunchId(registryRecord.recordId)?.processAuthorizationState === "released")
     );
   }
 
