@@ -82,6 +82,20 @@ this server.
    reported `studio_dead` (2026-12-01, under load ~50). A record this broker owns and holds as
    released in memory is no longer an orphan. Upstream candidate. Test: `smoke` ("a sweep that
    read the registry before ownership release").
+6. `feat(core): keep a paused Studio listed and continue it on demand` (`bridge-service.ts`,
+   `managed-instance-registry.ts`, `http-server.ts`). `spark-worktree-desktop` stops (SIGSTOP)
+   the Wine processes of a Studio nobody has used for a few minutes and writes
+   `~/.local/state/robloxstudio-mcp/paused/<instanceId>` with `{"pids": [...]}`, the stopped
+   processes in the order to continue them. A stopped Studio answers no ping, so
+   `cleanupStalePeers` would drop its peer after 30 s; with a marker whose processes exist the
+   peer stays listed, and session servers on older builds still route to it. `admitRequest`
+   sends SIGCONT to the marker's pids and removes the marker for every admitted request,
+   identity probes included; the plugin reconnects in about 2 s and takes the queued request.
+   `cleanupStalePeers` does the same for any pending request, which covers a request admitted
+   between the stop and the marker write. `/health` reports
+   `capabilities.instancePause` (`markerDir`, `busyInstanceIds`); host tooling pauses
+   nothing while the primary lacks it. `ROBLOXSTUDIO_MCP_PAUSED_DIR` overrides the directory;
+   the Jest setup points it at a temporary one. Tests: `studio-pause`.
 
 ### Agent usage
 
