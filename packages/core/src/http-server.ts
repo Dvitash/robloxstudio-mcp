@@ -662,15 +662,18 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
       serverName: serverConfig?.name ?? 'robloxstudio-mcp',
       version: serverConfig?.version,
       serverVersion: serverConfig?.version,
-      capabilities: studioLifecycleCallable ? {
-        studioLifecycle: {
-          protocolVersion: 3,
-          endpoint: '/mcp/manage_instance',
-          hostPlatform: studioLifecycleCapabilities?.hostPlatform,
-          windowsInteropAvailable: studioLifecycleCapabilities?.windowsInteropAvailable,
-          processIdentity: studioLifecycleCapabilities?.processIdentity,
-        },
-      } : {},
+      capabilities: {
+        ...(studioLifecycleCallable ? {
+          studioLifecycle: {
+            protocolVersion: 3,
+            endpoint: '/mcp/manage_instance',
+            hostPlatform: studioLifecycleCapabilities?.hostPlatform,
+            windowsInteropAvailable: studioLifecycleCapabilities?.windowsInteropAvailable,
+            processIdentity: studioLifecycleCapabilities?.processIdentity,
+          },
+        } : {}),
+        instancePause: bridge.getInstancePauseStatus(),
+      },
       pluginConnected: peers.length > 0,
       instanceCount: instances.length,
       peerCount: peers.length,

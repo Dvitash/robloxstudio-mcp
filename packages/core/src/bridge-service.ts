@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { defaultStudioActivityDir } from './managed-instance-registry.js';
+import { defaultStudioActivityDir, defaultStudioPausedDir } from './managed-instance-registry.js';
 import type {
   StudioCancellationReason,
   StudioQueuedRequest,
@@ -517,6 +517,15 @@ function countsAsStudioActivity(endpoint: string, requestId: string): boolean {
     && !ACTIVITY_EXEMPT_OPERATION_PREFIXES.some((prefix) => requestId.startsWith(prefix));
 }
 
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 // Node socket backpressure does not represent Studio's MessageReceived capacity.
 // Keep each consumer's outstanding execution window small enough to avoid flooding it.
 const MAX_OUTSTANDING_REQUESTS_PER_TRANSPORT = 4;
@@ -578,6 +587,7 @@ export class BridgeService implements StudioTransportQueue {
   private readonly versionRejections = new Map<string, PluginVersionRejection>();
   private readonly activityDir = defaultStudioActivityDir();
   private readonly activityWrittenAt = new Map<string, number>();
+  private readonly pausedDir = defaultStudioPausedDir();
 
   onPeerRegistered(listener: PeerRegisteredListener): () => void {
     this.peerRegisteredListeners.add(listener);
@@ -1153,14 +1163,89 @@ export class BridgeService implements StudioTransportQueue {
   }
 
   cleanupStalePeers(): void {
+    // A request admitted in the moment host tooling paused its Studio found no
+    // marker to act on; continue that Studio here.
+    for (const request of this.pendingRequests.values()) {
+      const target = this.getPeerById(request.targetPeerId);
+      if (target) this.resumeInstance(target.instanceId);
+    }
     const now = Date.now();
     for (const peer of this.getPeers()) {
       const deliveryActive =
         (this.deliveryOwnersByTransportPeer.get(peer.transportPeerId)?.size ?? 0) > 0;
       if (!deliveryActive && now - peer.lastActivity > STALE_PEER_MS) {
+        // A paused Studio answers no ping, but it is still there: keep it listed
+        // so a request for it reaches admitRequest, which continues it.
+        if (this.pausedPids(peer.instanceId)?.some(processExists)) continue;
         this.unregisterPeer(peer.peerId);
       }
     }
+  }
+
+  private pausedMarkerPath(instanceId: string): string | undefined {
+    if (!instanceId || instanceId === '.' || instanceId === '..' || path.basename(instanceId) !== instanceId) {
+      return undefined;
+    }
+    return path.join(this.pausedDir, instanceId);
+  }
+
+  // The stopped processes of a paused Studio, in the order to continue them;
+  // undefined when host tooling left no marker for the instance.
+  private pausedPids(instanceId: string): number[] | undefined {
+    const marker = this.pausedMarkerPath(instanceId);
+    if (!marker) return undefined;
+    let text: string;
+    try {
+      text = fs.readFileSync(marker, 'utf8');
+    } catch {
+      return undefined;
+    }
+    try {
+      const pids: unknown = JSON.parse(text)?.pids;
+      return Array.isArray(pids)
+        ? pids.filter((pid): pid is number => Number.isInteger(pid) && pid > 1)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Continues a Studio that host tooling paused and removes its marker. Its plugin
+  // reconnects within seconds and takes the requests queued for it, so its peers
+  // count as active from now. Returns whether the instance was paused.
+  private resumeInstance(instanceId: string): boolean {
+    const pids = this.pausedPids(instanceId);
+    if (pids === undefined) return false;
+    const marker = this.pausedMarkerPath(instanceId);
+    try {
+      if (marker) fs.unlinkSync(marker);
+    } catch {
+      // Another caller removed it; continuing twice is harmless.
+    }
+    for (const pid of pids) {
+      try {
+        process.kill(pid, 'SIGCONT');
+      } catch {
+        // The process is gone.
+      }
+    }
+    const now = Date.now();
+    for (const peer of this.getPeers()) {
+      if (peer.instanceId === instanceId) peer.lastActivity = now;
+    }
+    console.error(`Continued paused Studio ${instanceId} (${pids.length} processes)`);
+    return true;
+  }
+
+  // What host tooling needs before it pauses a Studio: where to write the marker,
+  // and which instances have a request in flight and must stay running.
+  getInstancePauseStatus(): { protocolVersion: 1; markerDir: string; busyInstanceIds: string[] } {
+    const busy = new Set<string>();
+    for (const request of this.pendingRequests.values()) {
+      const target = this.getPeerById(request.targetPeerId);
+      if (target) busy.add(target.instanceId);
+    }
+    return { protocolVersion: 1, markerDir: this.pausedDir, busyInstanceIds: [...busy].sort() };
   }
 
   private routingErrorData(): PublicTopologyChoices {
@@ -1425,6 +1510,7 @@ export class BridgeService implements StudioTransportQueue {
     signal?.addEventListener('abort', abortListener, { once: true });
     if (signal?.aborted) abortListener();
     const target = this.getPeerById(targetPeerId);
+    if (target) this.resumeInstance(target.instanceId);
     if (this.pendingRequests.has(requestId) && target) this.notifyRequestAvailable(target.transportPeerId);
     if (target && countsAsStudioActivity(endpoint, requestId)) this.recordInstanceActivity(target.instanceId);
     return { kind: 'pending', requestId, request };

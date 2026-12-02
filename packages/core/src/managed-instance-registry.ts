@@ -114,6 +114,16 @@ export function defaultStudioActivityDir(): string {
   return path.join(defaultStateBaseDir(), 'activity');
 }
 
+// One JSON file per Studio that host tooling stopped (SIGSTOP) to save CPU, named
+// by its instanceId: {"pids": [...]}, the stopped processes in the order to
+// continue them. The broker keeps such a peer listed and continues it on demand.
+export function defaultStudioPausedDir(): string {
+  if (process.env.ROBLOXSTUDIO_MCP_PAUSED_DIR) {
+    return process.env.ROBLOXSTUDIO_MCP_PAUSED_DIR;
+  }
+  return path.join(defaultStateBaseDir(), 'paused');
+}
+
 function delay(ms: number): Promise<void> {
   return delayTimer(ms, undefined, { ref: false });
 }

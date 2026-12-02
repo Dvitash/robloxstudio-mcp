@@ -12,3 +12,7 @@ process.env.ROBLOX_STUDIO_TEST_WINDOW_CLEANUP = 'off';
 process.env.ROBLOXSTUDIO_MCP_ACTIVITY_DIR = join(
   process.env.RSMCP_JEST_REGISTRY_ROOT, 'activity', suite,
 );
+// Nor may they continue a Studio the developer's tooling paused.
+process.env.ROBLOXSTUDIO_MCP_PAUSED_DIR = join(
+  process.env.RSMCP_JEST_REGISTRY_ROOT, 'paused', suite,
+);
