@@ -90,7 +90,10 @@ this server.
    `cleanupStalePeers` would drop its peer after 30 s; with a marker whose processes exist the
    peer stays listed, and session servers on older builds still route to it. `admitRequest`
    sends SIGCONT to the marker's pids and removes the marker for every admitted request,
-   identity probes included; the plugin reconnects in about 2 s and takes the queued request.
+   identity probes included. `claimNextRequestForTransport` then holds that instance's requests
+   for `RESUME_SETTLE_MS` (3 s): a Studio paused under 30 s still has its socket and would run
+   the request 20 ms after it continues, before Carbon has applied the file edits made during
+   the pause (measured 1.3 to 1.7 s after SIGCONT; 6 of 6 reads were stale without the hold).
    `cleanupStalePeers` does the same for any pending request, which covers a request admitted
    between the stop and the marker write. `/health` reports
    `capabilities.instancePause` (`markerDir`, `busyInstanceIds`); host tooling pauses

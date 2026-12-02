@@ -493,6 +493,10 @@ export function toPublicPeer(peer: StudioPeer): PublicStudioPeer {
 }
 
 const STALE_PEER_MS = 30_000;
+// How long requests wait after a paused Studio continues. Carbon applies the file
+// edits made during the pause 1.3 to 1.7 s after the processes continue (measured
+// on Spark), and a request must see the sources a Studio that never paused has.
+const RESUME_SETTLE_MS = 3_000;
 const MAX_OPERATION_RECORDS = 32768;
 const MAX_RETAINED_RESULTS = 1024;
 const MAX_RETAINED_RESULT_BYTES = 64 * 1024 * 1024;
@@ -588,6 +592,7 @@ export class BridgeService implements StudioTransportQueue {
   private readonly activityDir = defaultStudioActivityDir();
   private readonly activityWrittenAt = new Map<string, number>();
   private readonly pausedDir = defaultStudioPausedDir();
+  private readonly resumeSettlesAt = new Map<string, number>();
 
   onPeerRegistered(listener: PeerRegisteredListener): () => void {
     this.peerRegisteredListeners.add(listener);
@@ -1230,9 +1235,17 @@ export class BridgeService implements StudioTransportQueue {
       }
     }
     const now = Date.now();
+    const transportPeerIds: string[] = [];
     for (const peer of this.getPeers()) {
-      if (peer.instanceId === instanceId) peer.lastActivity = now;
+      if (peer.instanceId !== instanceId) continue;
+      peer.lastActivity = now;
+      transportPeerIds.push(peer.transportPeerId);
     }
+    this.resumeSettlesAt.set(instanceId, now + RESUME_SETTLE_MS);
+    setTimeout(() => {
+      this.resumeSettlesAt.delete(instanceId);
+      for (const transportPeerId of transportPeerIds) this.notifyRequestAvailable(transportPeerId);
+    }, RESUME_SETTLE_MS).unref();
     console.error(`Continued paused Studio ${instanceId} (${pids.length} processes)`);
     return true;
   }
@@ -1616,6 +1629,7 @@ export class BridgeService implements StudioTransportQueue {
       if (request.claimOwner !== undefined) continue;
       const peer = this.getPeerById(request.targetPeerId);
       if (!peer || peer.transportPeerId !== transportPeerId) continue;
+      if ((this.resumeSettlesAt.get(peer.instanceId) ?? 0) > Date.now()) continue;
       if (!oldestRequest || request.timestamp < oldestRequest.timestamp) oldestRequest = request;
     }
     if (!oldestRequest) return null;
