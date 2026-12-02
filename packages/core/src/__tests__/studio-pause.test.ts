@@ -68,6 +68,13 @@ linux('Paused Studios', () => {
     bridge.cleanupStalePeers();
     expect(bridge.getPeers()).toHaveLength(1);
 
+    // Carbon needs a moment to apply the edits made during the pause.
+    const admittedAt = Date.now();
+    expect(bridge.claimNextRequestForTransport('edit', 'owner')).toBeNull();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(admittedAt + 3_001);
+    expect(bridge.claimNextRequestForTransport('edit', 'owner')).toMatchObject({ endpoint: '/api/place-info' });
+    now.mockRestore();
+
     bridge.clearAllPendingRequests();
   });
 
