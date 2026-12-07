@@ -193,7 +193,7 @@ Keep `spark` pushed: the sync's push lease assumes origin's `spark` matches the 
 
 | User | Source | What it runs |
 |---|---|---|
-| `spark-studio-mcp.service` (systemd user unit, the broker on :58741) | `~/Projects/tern-worktree/spark/spark-studio-mcp.service`, linked into `~/.config/systemd/user/` | `node packages/robloxstudio-mcp/dist/index.js` as the main process, stdin held open by a pipe from a `tail --pid` that ends with it, with `ROBLOX_STUDIO_CLAIM_PRIMARY=1`. Studios it launches run in its cgroup; `KillMode=process` keeps them alive when it restarts |
+| `spark-studio-mcp.service` (systemd user unit, the broker on :58741) | `~/Projects/tern-worktree/spark/spark-studio-mcp.service`, linked into `~/.config/systemd/user/` | `node packages/robloxstudio-mcp/dist/index.js` as the main process, stdin held open by a pipe from a `tail --pid` that ends with it, with `ROBLOX_STUDIO_CLAIM_PRIMARY=1` and `ROBLOX_STUDIO_BROKER_IDLE_EXIT_MS=0` (no stdio relay, so the broker stays the main process). Studios it launches run in its cgroup; `KillMode=process` keeps them alive when it restarts |
 | omp MCP server `robloxstudio` (one per omp session; a proxy unless it holds :58741) | `~/.omp/agent/mcp.json`, chezmoi template `dot_omp/private_agent/mcp.json.tmpl` | `node <checkout>/packages/robloxstudio-mcp/dist/index.js` |
 | Plugin sync and stale-primary heal | `spark-worktree-desktop` (`MCP_PACKAGE_DIR`, default this checkout; repo `~/Projects/spark-worktree-desktop`, installed by copy to `~/.local/bin`; `spark-carbon-worktree` loads it) | copies `studio-plugin/MCPPlugin.rbxmx` into each prefix and compares the primary's `/health` version with the root `package.json` |
 
