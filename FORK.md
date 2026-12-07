@@ -19,7 +19,7 @@ It exists for two reasons:
 - `main`: a copy of upstream `main`. Fast-forward only; never commit to it.
 
 Keep the version that upstream sets (`package.json`, 3.6.0 at the time of writing; `spark` is rebased
-onto upstream `main` at `04bbf9d`). The broker reports it, and the plugin is built with it.
+onto upstream `main` at `2a7be5d`). The broker reports it, and the plugin is built with it.
 
 ## Patches
 
@@ -43,6 +43,9 @@ this server.
    drops its Studio connections and becomes a proxy, and the claimant binds the port. A claimant
    never yields. A holder without the route (a build before this patch) keeps the port; the
    claimant logs `Could not claim port` and proxies, promoting when the port frees.
+   Upstream's `POST /broker/yield` (2a7be5d) is separate: a new MCP server asks a broker whose MCP
+   client has gone to drain and exit. Non-claiming sessions bind and promote through it. A detached
+   broker that gets `/primary/yield` exits instead of turning into a proxy.
    Tests: `primary-claim`.
 3. `feat(core): record per-Studio MCP activity for the idle reaper`
    (`bridge-service.ts`, `managed-instance-registry.ts`). When the primary admits a new operation
